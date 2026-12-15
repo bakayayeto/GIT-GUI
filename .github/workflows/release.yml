@@ -1,0 +1,84 @@
+name: ChronoGit CI & Windows Release
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-web-and-rust:
+    name: Verify Frontend Build & Rust Check
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Typecheck and build Vite bundle (Vercel-ready)
+        run: npm run build
+
+      - name: Run cargo check on Tauri backend
+        working-directory: src-tauri
+        run: cargo check
+
+  release-windows:
+    name: Build & Publish Windows Installer (.exe / .msi)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify-web-and-rust
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Tauri v2 Windows NSIS (.exe) & MSI installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "ChronoGit ${{ github.ref_name }}"
+          releaseBody: |
+            ## ChronoGit ${{ github.ref_name }}
+
+            Native Windows installers (`.exe` NSIS & `.msi`) compiled with Tauri v2 + Rust `git2`.
+          releaseDraft: false
+          prerelease: false
