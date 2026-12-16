@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { DownloadCloud, FolderOpen, X, AlertTriangle } from "lucide-react";
+import { DownloadCloud, FolderOpen, X, AlertTriangle, Sparkles, RefreshCw } from "lucide-react";
 import { gitBridge, isTauriRuntime, pickLocalFolder } from "./services/gitBridge";
+import { checkForAppUpdate, type UpdateAvailability } from "./services/updater";
 import { timeMachineAudio } from "./audio/timeMachineAudio";
 import type {
   CommandLogEntry,
@@ -59,6 +60,12 @@ export function App() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [logs, setLogs] = useState<CommandLogEntry[]>([]);
+
+  // Signed Auto-Updater State (Tauri Desktop)
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateAvailability | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState<boolean>(false);
+  const [installingUpdate, setInstallingUpdate] = useState<boolean>(false);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
 
   // Clone Modal
   const [cloneOpen, setCloneOpen] = useState<boolean>(false);
@@ -163,6 +170,65 @@ export function App() {
       void loadRepository("ya-yey", "git status && git log --graph --all (bakayayeto/ya-yey)");
     }
   }, [isTauri, loadRepository]);
+
+  // Automatic silent Ed25519 signed update check on desktop launch
+  const handleCheckUpdate = useCallback(
+    async (silent = false) => {
+      if (!isTauri) return;
+      const t0 = performance.now();
+      setCheckingUpdate(true);
+      try {
+        const found = await checkForAppUpdate();
+        setAvailableUpdate(found);
+        if (found) {
+          timeMachineAudio.playPull();
+          pushLog(
+            `git-ui-updater --verify-ed25519`,
+            performance.now() - t0,
+            "info",
+            `v${found.version} ready to install`
+          );
+        } else if (!silent) {
+          pushLog(
+            `git-ui-updater --check`,
+            performance.now() - t0,
+            "ok",
+            "Git UI is up to date"
+          );
+        }
+      } catch (err) {
+        if (!silent) {
+          const msg = err instanceof Error ? err.message : String(err);
+          pushLog("git-ui-updater --check", performance.now() - t0, "error", msg);
+        }
+      } finally {
+        setCheckingUpdate(false);
+      }
+    },
+    [isTauri, pushLog]
+  );
+
+  const handleInstallUpdate = async () => {
+    if (!availableUpdate || installingUpdate) return;
+    setInstallingUpdate(true);
+    setUpdateProgress(0);
+    setErrorBanner(null);
+    try {
+      await availableUpdate.install((pct) => setUpdateProgress(pct));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setErrorBanner(`Auto-update failed: ${msg}`);
+      setInstallingUpdate(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isTauri) return;
+    const timer = window.setTimeout(() => {
+      void handleCheckUpdate(true);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [isTauri, handleCheckUpdate]);
 
   const handleSelectDemoRepo = (demoId: string) => {
     setActiveDemoId(demoId);
@@ -602,6 +668,8 @@ export function App() {
         hotspotScore={hotspotScore}
         isMuted={isMuted}
         busyAction={busyAction}
+        checkingUpdate={checkingUpdate}
+        updateVersion={availableUpdate?.version ?? null}
         onOpenFolder={() => void handleOpenFolder()}
         onSelectDemoRepo={handleSelectDemoRepo}
         onOpenCloneModal={() => setCloneOpen(true)}
@@ -611,8 +679,60 @@ export function App() {
         onCreateBranch={handleCreateBranch}
         onStashSave={handleStashSave}
         onStashPop={handleStashPop}
+        onCheckUpdate={() => void handleCheckUpdate(false)}
         onToggleMute={() => setIsMuted(timeMachineAudio.toggleMute())}
       />
+
+      {/* Signed Auto-Update Ready Banner (Tauri Desktop) */}
+      <AnimatePresence>
+        {availableUpdate ? (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="bg-[#21ffc0]/10 border-b border-[#21ffc0]/35 px-4 py-1.5 flex items-center justify-between gap-3 text-xs shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles className="w-3.5 h-3.5 text-[#21ffc0] shrink-0" />
+              <span className="font-mono text-[11px] text-[#21ffc0] font-semibold shrink-0">
+                v{availableUpdate.version} AVAILABLE
+              </span>
+              <span className="text-[#d4d4d4] text-[11px] truncate">
+                Signed Ed25519 update ready ({availableUpdate.currentVersion} → {availableUpdate.version})
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {installingUpdate ? (
+                <div className="flex items-center gap-2 font-mono text-[11px] text-[#21ffc0]">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>
+                    {updateProgress !== null ? `Downloading ${updateProgress}%` : "Installing..."}
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallUpdate()}
+                    className="tactile-button-mint h-7 px-3 rounded-md text-[11px] font-bold cursor-pointer"
+                  >
+                    Update &amp; Restart
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAvailableUpdate(null)}
+                    className="text-[#888888] hover:text-[#fafafa] cursor-pointer"
+                    title="Dismiss update banner"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {/* Non-blocking Error Banner */}
       <AnimatePresence>
@@ -671,7 +791,7 @@ export function App() {
                     Open a Local Git Repository
                   </h1>
                   <p className="text-xs text-[#888888] mt-1 leading-relaxed">
-                    ChronoGit runs natively on Rust + libgit2 for instant 60fps DAG traversal,
+                    Git UI runs natively on Rust + libgit2 for instant 60fps DAG traversal,
                     time-machine scrubbing, and staging.
                   </p>
                 </div>

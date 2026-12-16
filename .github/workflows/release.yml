@@ -1,4 +1,4 @@
-name: ChronoGit CI & Windows Release
+name: Git UI CI & Signed Auto-Update Release
 
 on:
   push:
@@ -44,7 +44,7 @@ jobs:
         run: cargo check
 
   release-windows:
-    name: Build & Publish Windows Installer (.exe / .msi)
+    name: Build & Publish Signed Windows Auto-Update Installers (.exe / .msi)
     if: startsWith(github.ref, 'refs/tags/v')
     needs: verify-web-and-rust
     runs-on: windows-latest
@@ -69,16 +69,22 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build Tauri v2 Windows NSIS (.exe) & MSI installers
+      - name: Build Tauri v2 Signed NSIS (.exe) & MSI Installers + latest.json
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: "ChronoGit ${{ github.ref_name }}"
+          releaseName: "Git UI ${{ github.ref_name }}"
           releaseBody: |
-            ## ChronoGit ${{ github.ref_name }}
+            ## Git UI ${{ github.ref_name }}
 
-            Native Windows installers (`.exe` NSIS & `.msi`) compiled with Tauri v2 + Rust `git2`.
+            Signed native Windows installers (`.exe` NSIS & `.msi`) with Ed25519 automatic updates powered by Tauri v2 + Rust `git2`.
+
+            - **Recommended:** `Git UI_*_x64-setup.exe` (NSIS installer with silent background auto-updates)
+            - **Enterprise:** `Git UI_*_x64_en-US.msi`
           releaseDraft: false
           prerelease: false
+          includeUpdaterJson: true

@@ -22,7 +22,10 @@ import {
   X,
   Cpu,
   HardDrive,
+  RefreshCw,
+  Download,
 } from "lucide-react";
+import { RELEASES_LATEST_URL } from "../services/updater";
 import type {
   CommandLogEntry,
   DemoRepoDescriptor,
@@ -44,6 +47,8 @@ interface TopToolbarProps {
   hotspotScore: number;
   isMuted: boolean;
   busyAction: string | null;
+  checkingUpdate: boolean;
+  updateVersion: string | null;
   onOpenFolder: () => void;
   onSelectDemoRepo: (demoId: string) => void;
   onOpenCloneModal: () => void;
@@ -53,6 +58,7 @@ interface TopToolbarProps {
   onCreateBranch: (branchName: string) => Promise<void>;
   onStashSave: (message?: string) => Promise<void>;
   onStashPop: (index: number) => Promise<void>;
+  onCheckUpdate: () => void;
   onToggleMute: () => void;
 }
 
@@ -66,6 +72,8 @@ export const TopControlBar: React.FC<TopToolbarProps> = ({
   hotspotScore,
   isMuted,
   busyAction,
+  checkingUpdate,
+  updateVersion,
   onOpenFolder,
   onSelectDemoRepo,
   onOpenCloneModal,
@@ -75,6 +83,7 @@ export const TopControlBar: React.FC<TopToolbarProps> = ({
   onCreateBranch,
   onStashSave,
   onStashPop,
+  onCheckUpdate,
   onToggleMute,
 }) => {
   const dirtyCount = workingStatus.staged.length + workingStatus.unstaged.length;
@@ -83,7 +92,7 @@ export const TopControlBar: React.FC<TopToolbarProps> = ({
     <header className="tactile-surface border-x-0 border-t-0 px-3.5 py-2 flex items-center justify-between gap-3 shrink-0 z-40">
       {/* Left: Brand + Repo Picker + Quick Actions */}
       <div className="flex items-center gap-2 min-w-0">
-        {/* ChronoGit Emblem */}
+        {/* Git UI Emblem */}
         <div className="flex items-center gap-2 pr-2 border-r border-white/[0.1]">
           <div className="relative h-8 w-8 rounded-lg bg-[#0d0d0d] border border-[#21ffc0]/40 flex items-center justify-center shadow-[inset_0_1px_0_rgba(33,255,192,0.2),0_0_16px_-4px_rgba(33,255,192,0.35)]">
             <span className="h-2.5 w-2.5 rounded-full bg-[#21ffc0] shadow-[0_0_10px_#21ffc0]" />
@@ -91,7 +100,7 @@ export const TopControlBar: React.FC<TopToolbarProps> = ({
           </div>
           <div className="leading-tight hidden sm:block">
             <div className="text-sm font-bold tracking-display text-[#fafafa] flex items-center gap-1.5">
-              ChronoGit
+              Git UI
               <span
                 className={`font-mono text-[9px] px-1.5 py-0.5 rounded border ${
                   isTauri
@@ -224,6 +233,40 @@ export const TopControlBar: React.FC<TopToolbarProps> = ({
             tone={hotspotScore > 75 ? "amber" : "mint"}
           />
         </div>
+
+        {isTauri ? (
+          <button
+            type="button"
+            onClick={onCheckUpdate}
+            disabled={checkingUpdate}
+            className={`tactile-button h-9 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer ${
+              updateVersion
+                ? "border-[#21ffc0]/55 text-[#21ffc0] shadow-mint-glow"
+                : "text-[#aaaaaa] hover:text-[#fafafa]"
+            }`}
+            title={
+              updateVersion
+                ? `Update v${updateVersion} ready to install`
+                : "Check for signed Ed25519 auto-updates"
+            }
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin text-[#21ffc0]" : ""}`} />
+            <span className="hidden 2xl:inline">
+              {updateVersion ? `v${updateVersion}` : "Updates"}
+            </span>
+          </button>
+        ) : (
+          <a
+            href={RELEASES_LATEST_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="tactile-button h-9 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium text-[#21ffc0] border-[#21ffc0]/35 hover:border-[#21ffc0]/70 cursor-pointer"
+            title="Download signed Windows auto-updating installer (.exe / .msi)"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Install .exe</span>
+          </a>
+        )}
 
         <button
           type="button"
